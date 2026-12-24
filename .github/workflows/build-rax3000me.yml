@@ -1,0 +1,127 @@
+name: Build ImmortalWrt 25.12 for RAX3000Me
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: 清理磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar \
+            flex gawk gettext gcc-multilib g++-multilib git gnutls-dev gperf haveged help2man \
+            intltool lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 \
+            python3-pip python3-ply python3-docutils python3-pyelftools qemu-utils re2c rsync \
+            scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto \
+            xxd zlib1g-dev
+
+      - name: 拉取 ImmortalWrt MT798x 25.12 源码
+        run: |
+          git clone -b 25.12 --single-branch --depth 1 https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git openwrt
+
+      - name: 添加 Passwall 软件源并更新 Feeds
+        working-directory: openwrt
+        run: |
+          echo "src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main" >> feeds.conf.default
+          echo "src-git passwall_luci https://github.com/Openwrt-Passwall/openwrt-passwall.git;main" >> feeds.conf.default
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 修改默认 LAN IP 为 192.168.6.1
+        working-directory: openwrt
+        run: |
+          sed -i 's/192.168.1.1/192.168.6.1/g' package/base-files/files/bin/config_generate
+          grep "192.168.6.1" package/base-files/files/bin/config_generate
+
+      - name: 生成 RAX3000Me 编译配置
+        working-directory: openwrt
+        run: |
+          # 套用 MT7981 闭源 Wi-Fi / HNAT 模板
+          cp -f defconfig/mt7981-ax3000.config .config
+
+          # 仅保留 RAX3000Me 机型，注释掉模板里的其他机型以缩短编译时间
+          sed -i '/CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_/s/^/# /' .config
+          if grep -q "cmcc_rax3000me" .config; then
+            sed -i '/cmcc_rax3000me/s/^# //' .config
+          else
+            echo "CONFIG_TARGET_mediatek=y" >> .config
+            echo "CONFIG_TARGET_mediatek_filogic=y" >> .config
+            echo "CONFIG_TARGET_MULTI_PROFILE=y" >> .config
+            echo "CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_rax3000me=y" >> .config
+          fi
+
+          # 内置内核模块、HomeProxy、Passwall(仅Sing-box)、vlmcsd、ZeroTier、msd_lite、DDNS
+          cat << 'EOF' >> .config
+          CONFIG_PACKAGE_kmod-netlink-diag=y
+          CONFIG_PACKAGE_kmod-inet-diag=y
+          CONFIG_PACKAGE_kmod-tun=y
+          CONFIG_PACKAGE_sing-box=y
+          CONFIG_PACKAGE_luci-app-homeproxy=y
+          CONFIG_PACKAGE_luci-i18n-homeproxy-zh-cn=y
+          CONFIG_PACKAGE_luci-app-passwall=y
+          CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
+          CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SingBox=y
+          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray is not set
+          # CONFIG_PACKAGE_xray-core is not set
+          CONFIG_PACKAGE_vlmcsd=y
+          CONFIG_PACKAGE_luci-app-vlmcsd=y
+          CONFIG_PACKAGE_luci-i18n-vlmcsd-zh-cn=y
+          CONFIG_PACKAGE_zerotier=y
+          CONFIG_PACKAGE_luci-app-zerotier=y
+          CONFIG_PACKAGE_luci-i18n-zerotier-zh-cn=y
+          CONFIG_PACKAGE_msd_lite=y
+          CONFIG_PACKAGE_luci-app-msd_lite=y
+          CONFIG_PACKAGE_luci-i18n-msd_lite-zh-cn=y
+          CONFIG_PACKAGE_ddns-scripts=y
+          CONFIG_PACKAGE_luci-app-ddns=y
+          CONFIG_PACKAGE_luci-i18n-ddns-zh-cn=y
+          EOF
+
+          make defconfig
+
+          # 打印确认已选中的机型、插件及 Xray 禁用状态
+          grep -E "rax3000me|kmod-netlink-diag=y|luci-app-homeproxy=y|luci-app-passwall=y|INCLUDE_SingBox|INCLUDE_Xray|xray-core|luci-app-vlmcsd=y|luci-app-zerotier=y|luci-app-msd_lite=y|luci-app-ddns=y" .config
+
+      - name: 下载源码包 (dl)
+        working-directory: openwrt
+        run: |
+          make download -j8
+          find dl -size -1024c -exec ls -l {} \;
+
+      - name: 编译固件
+        working-directory: openwrt
+        run: |
+          make -j$(nproc) || make -j1 V=s
+
+      - name: 整理输出文件（固件 + 配套 kmods）
+        working-directory: openwrt
+        run: |
+          mkdir -p ../output
+          cp -r bin/targets/mediatek/filogic/*rax3000me* ../output/ || cp -r bin/targets/mediatek/filogic/*.itb ../output/
+          if [ -d bin/targets/mediatek/filogic/packages ]; then
+            tar -czf ../output/kmods-packages.tar.gz -C bin/targets/mediatek/filogic packages
+          fi
+          ls -lh ../output/
+
+      - name: 发布到 GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "rax3000me-25.12-${{ github.run_number }}" output/* \
+            --title "ImmortalWrt 25.12 RAX3000Me (Build #${{ github.run_number }})" \
+            --notes "源码：chasey-dev/immortalwrt-mt798x-rebase (25.12) | 默认后台：192.168.6.1 | 已内置：HomeProxy、Passwall(Sing-box)、vlmcsd、ZeroTier、msd_lite、DDNS"
