@@ -116,10 +116,11 @@ jobs:
           fi
           ls -lh ../output/
 
-      - name: 发布到 GitHub Releases
+     - name: 发布到 GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "rax3000me-25.12-${{ github.run_number }}" output/* \
+            --repo "${{ github.repository }}" \
             --title "ImmortalWrt 25.12 RAX3000Me (Build #${{ github.run_number }})" \
             --notes "源码：chasey-dev/immortalwrt-mt798x-rebase (25.12) | 默认后台：192.168.4.1 | 已内置：Nikki、HomeProxy、Samba4、vlmcsd、ZeroTier、msd_lite、DDNS"
