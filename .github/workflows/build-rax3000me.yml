@@ -34,19 +34,18 @@ jobs:
         run: |
           git clone -b 25.12 --single-branch --depth 1 https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git openwrt
 
-      - name: 添加 Passwall 软件源并更新 Feeds
+      - name: 添加 Nikki 软件源并更新 Feeds
         working-directory: openwrt
         run: |
-          echo "src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main" >> feeds.conf.default
-          echo "src-git passwall_luci https://github.com/Openwrt-Passwall/openwrt-passwall.git;main" >> feeds.conf.default
+          echo "src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main" >> feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: 修改默认 LAN IP 为 192.168.6.1
+      - name: 修改默认 LAN IP 为 192.168.4.1
         working-directory: openwrt
         run: |
-          sed -i 's/192.168.1.1/192.168.6.1/g' package/base-files/files/bin/config_generate
-          grep "192.168.6.1" package/base-files/files/bin/config_generate
+          sed -i 's/192.168.1.1/192.168.4.1/g' package/base-files/files/bin/config_generate
+          grep "192.168.4.1" package/base-files/files/bin/config_generate
 
       - name: 生成 RAX3000Me 编译配置
         working-directory: openwrt
@@ -65,7 +64,7 @@ jobs:
             echo "CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_cmcc_rax3000me=y" >> .config
           fi
 
-          # 内置内核模块、HomeProxy、Passwall(仅Sing-box)、vlmcsd、ZeroTier、msd_lite、DDNS
+          # 内置内核模块、Nikki、HomeProxy、Samba4、vlmcsd、ZeroTier、msd_lite、DDNS
           cat << 'EOF' >> .config
           CONFIG_PACKAGE_kmod-netlink-diag=y
           CONFIG_PACKAGE_kmod-inet-diag=y
@@ -73,11 +72,10 @@ jobs:
           CONFIG_PACKAGE_sing-box=y
           CONFIG_PACKAGE_luci-app-homeproxy=y
           CONFIG_PACKAGE_luci-i18n-homeproxy-zh-cn=y
-          CONFIG_PACKAGE_luci-app-passwall=y
-          CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
-          CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SingBox=y
-          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray is not set
-          # CONFIG_PACKAGE_xray-core is not set
+          CONFIG_PACKAGE_luci-app-nikki=y
+          CONFIG_PACKAGE_luci-i18n-nikki-zh-cn=y
+          CONFIG_PACKAGE_luci-app-samba4=y
+          CONFIG_PACKAGE_luci-i18n-samba4-zh-cn=y
           CONFIG_PACKAGE_vlmcsd=y
           CONFIG_PACKAGE_luci-app-vlmcsd=y
           CONFIG_PACKAGE_luci-i18n-vlmcsd-zh-cn=y
@@ -94,8 +92,8 @@ jobs:
 
           make defconfig
 
-          # 打印确认已选中的机型、插件及 Xray 禁用状态
-          grep -E "rax3000me|kmod-netlink-diag=y|luci-app-homeproxy=y|luci-app-passwall=y|INCLUDE_SingBox|INCLUDE_Xray|xray-core|luci-app-vlmcsd=y|luci-app-zerotier=y|luci-app-msd_lite=y|luci-app-ddns=y" .config
+          # 打印确认已选中的机型与关键插件
+          grep -E "rax3000me|kmod-netlink-diag=y|luci-app-homeproxy=y|luci-app-nikki=y|luci-app-samba4=y|luci-app-vlmcsd=y|luci-app-zerotier=y|luci-app-msd_lite=y|luci-app-ddns=y" .config
 
       - name: 下载源码包 (dl)
         working-directory: openwrt
@@ -124,4 +122,4 @@ jobs:
         run: |
           gh release create "rax3000me-25.12-${{ github.run_number }}" output/* \
             --title "ImmortalWrt 25.12 RAX3000Me (Build #${{ github.run_number }})" \
-            --notes "源码：chasey-dev/immortalwrt-mt798x-rebase (25.12) | 默认后台：192.168.6.1 | 已内置：HomeProxy、Passwall(Sing-box)、vlmcsd、ZeroTier、msd_lite、DDNS"
+            --notes "源码：chasey-dev/immortalwrt-mt798x-rebase (25.12) | 默认后台：192.168.4.1 | 已内置：Nikki、HomeProxy、Samba4、vlmcsd、ZeroTier、msd_lite、DDNS"
